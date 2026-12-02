@@ -44,6 +44,8 @@ const Engine = (() => {
   const BY_KEY = Object.fromEntries(CATALOG.map(c => [c.key, c]));
   const ICE = ["vanilla", "chocolate", "exclusive"];
   const SUPPLIER = { gordon: "Gordon's", sams: "Sam's Club" };
+  // An order line for an exclusive flavor is keyed "ex:<flavor name>"; for freezer room it's exclusive tubs.
+  const lineKey = k => (typeof k === "string" && k.startsWith("ex:") ? "exclusive" : k);
   const EXCLUSIVE_OPTIONS = [
     { name: "Mint Chocolate Chip", code: "442845", price: 42.28 },
     { name: "Moose Tracks", code: "724173", price: 40.79 },
@@ -257,7 +259,7 @@ const Engine = (() => {
     const fc = d => forecastNight(d, base, st, biz);
     const sold = soldTonight || {};
     const rem = (d, which, f) => d === biz ? Math.max(0, fc(d)[which][f] - (sold[f] || 0) / st.yields[f]) : fc(d)[which][f];
-    const sumLines = list => { const t = {}; for (const o of list) for (const k in (o.lines || {})) t[k] = (t[k] || 0) + (+o.lines[k] || 0); return t; };
+    const sumLines = list => { const t = {}; for (const o of list) for (const k in (o.lines || {})) { const f = lineKey(k); t[f] = (t[f] || 0) + (+o.lines[k] || 0); } return t; };
     const before = sumLines((pending || []).filter(o => o.arrivesOn < A0));
     const atA0 = sumLines((pending || []).filter(o => o.arrivesOn === A0));
     const nightsBefore = []; for (let d = biz; d < A0; d = addDays(d, 1)) nightsBefore.push(d);
@@ -332,7 +334,7 @@ const Engine = (() => {
     const biz = stampBusinessDate(nowStamp);
     const S = {}; for (const f of ICE) S[f] = stock[f] || 0;
     const incoming = {}; // date -> lines
-    for (const o of pending || []) { const t = (incoming[o.arrivesOn] ||= {}); for (const k in o.lines) t[k] = (t[k] || 0) + o.lines[k]; }
+    for (const o of pending || []) { const t = (incoming[o.arrivesOn] ||= {}); for (const k in o.lines) { const f = lineKey(k); t[f] = (t[f] || 0) + o.lines[k]; } }
     if (todayPlan && todayPlan.mode === "order") { const t = (incoming[todayPlan.arriveOn] ||= {}); for (const f of ICE) t[f] = (t[f] || 0) + todayPlan.order[f]; }
     const nights = [];
     for (let k = 0; k < 7; k++) {
@@ -426,7 +428,7 @@ const Engine = (() => {
     return { adjust: { [key]: next }, note: `${BY_KEY[key].name}: used ${Math.abs(Math.round((ratio - 1) * 100))}% ${ratio >= 1 ? "more" : "less"} than sales predicted. Adjusted.` };
   }
 
-  return { TZ, CATALOG, BY_KEY, ICE, SUPPLIER, EXCLUSIVE_OPTIONS, DOW, DOW_LONG, usageOfRow, localStamp, businessDate, addDays, weekday, stampBusinessDate,
+  return { TZ, CATALOG, BY_KEY, ICE, SUPPLIER, EXCLUSIVE_OPTIONS, lineKey, DOW, DOW_LONG, usageOfRow, localStamp, businessDate, addDays, weekday, stampBusinessDate,
     exclusiveShare, exList, exActive, exclusiveStocks, afterCount, quarter, fmtQ, fmtUnits, dailyTables, usageSince, estimates, forecastNight, mixNight, nightFloor, shares, flavorFloors, planGordon, simulateWeek, planSupplies, learn, perUnit };
 })();
 if (typeof module !== "undefined") module.exports = Engine;

@@ -36,10 +36,14 @@ function settings() {
   if (!Array.isArray(d.exclusives) && d.exclusive && d.exclusive.active && d.exclusive.name) s.exclusives = [{ name: d.exclusive.name, serving: true, since: d.exclusive.since || null }];
   return s;
 }
-function nameOf(key, st) { return key === "exclusive" ? "Exclusive" : E.BY_KEY[key] ? E.BY_KEY[key].name : key; }
+// Order lines are catalog keys, or "ex:<flavor>" for an exclusive flavor (bought by hand from Gordon's).
+const isEx = k => typeof k === "string" && k.startsWith("ex:");
+const catOf = k => (isEx(k) ? E.BY_KEY.exclusive : E.BY_KEY[k]);
+const exOpt = name => { const w = String(name).toLowerCase().split(" ")[0]; return E.EXCLUSIVE_OPTIONS.find(x => x.name.toLowerCase().split(" ")[0] === w) || null; };
+function nameOf(key, st) { return isEx(key) ? key.slice(3) : key === "exclusive" ? "Exclusive" : E.BY_KEY[key] ? E.BY_KEY[key].name : key; }
 // The exclusive is restocked by hand, so it carries no item code or price here.
-function codeOf(key, st) { return key === "exclusive" || !E.BY_KEY[key] ? "" : (E.BY_KEY[key].code || ""); }
-function priceOf(key, st) { return key === "exclusive" || !E.BY_KEY[key] ? 0 : E.BY_KEY[key].price; }
+function codeOf(key, st) { if (isEx(key)) { const o = exOpt(key.slice(3)); return o ? o.code : ""; } return key === "exclusive" || !E.BY_KEY[key] ? "" : (E.BY_KEY[key].code || ""); }
+function priceOf(key, st) { if (isEx(key)) { const o = exOpt(key.slice(3)); return o ? o.price : 0; } return key === "exclusive" || !E.BY_KEY[key] ? 0 : E.BY_KEY[key].price; }
 // Exclusive flavors are tracked per flavor (see Engine.exclusiveStocks), not as one item.
 function countsFor(st) { return S.data.counts.filter(c => c.item !== "exclusive"); }
 // Latest count of each exclusive flavor since it was added, for before sales load.
@@ -125,7 +129,7 @@ async function doClaim(id, name) {
 function defaultArrival(supplier) { const ns = nowStamp(), cal = ns.slice(0, 10); return supplier === "sams" && +ns.slice(11, 13) >= 16 ? E.addDays(cal, 1) : cal; }
 function latestCounts(list) { const l = {}; for (const c of (list || S.data.counts)) if (!l[c.item] || c.at > l[c.item].at) l[c.item] = c; return l; }
 function lineLabel(key, qty, st) {
-  const c = E.BY_KEY[key]; if (!c) return `${qty} × ${key}`;
+  const c = catOf(key); if (!c) return `${qty} × ${key}`;
   return c.group === "ice" ? `${qty} ${nameOf(key, st)} tub${qty === 1 ? "" : "s"}` : `${qty} × ${c.buy || c.name}`;
 }
 
@@ -361,7 +365,7 @@ function renderExclusive(m) {
 }
 
 function lineHTML(key, qty, st, note) {
-  const c = E.BY_KEY[key], code = codeOf(key, st), price = priceOf(key, st);
+  const c = catOf(key), code = codeOf(key, st), price = priceOf(key, st);
   if (!c) return "";
   const label = c.group === "ice" ? `${nameOf(key, st)} tub${qty === 1 ? "" : "s"}` : (c.buy || c.name);
   // The card already names the store; only items bought anywhere say so.
@@ -382,7 +386,7 @@ const chipsHTML = (lines, st) => `<div class="chips">${lines.map(([k, q]) => `<s
 // A placed order, short: what's in it, when, who's picking it up, and what to do.
 function orderCard(o, m, extra) {
   const st = m.st, late = o.arrivesOn < m.cal, due = o.arrivesOn <= m.cal;
-  const lines = Object.entries(o.lines || {}).filter(([k, q]) => q > 0 && E.BY_KEY[k]);
+  const lines = Object.entries(o.lines || {}).filter(([k, q]) => q > 0 && catOf(k));
   const whenTxt = late ? `Was due ${E.DOW_LONG[E.weekday(o.arrivesOn)]}` : `${capFirst(dayWord(o.arrivesOn, m.cal))}${o.window ? ", " + o.window : ""}`;
   const actions = S.confirmCancel === o.id ? cancelBox(o) : `<div class="actions"><button class="btn ${due ? "primary" : ""}" data-act="arrived" data-id="${esc(o.id)}">It arrived</button><button class="btn" data-act="edit-order" data-id="${esc(o.id)}">Change</button>${late ? `<button class="btn quiet" data-act="notcoming" data-id="${esc(o.id)}">It didn't come</button>` : `<button class="btn quiet" data-act="cancel-order" data-id="${esc(o.id)}">Cancel order</button>`}</div>`;
   return `<article class="panel ${due ? "act" : ""}" data-sup="${esc(o.supplier)}" data-order="${esc(o.id)}">
@@ -592,7 +596,7 @@ function renderActivity(m) {
   const cname = c => c.item === "exclusive" ? (c.name || "exclusive") : nameOf(c.item, m.st).toLowerCase();
   for (const at in byAt) if (byAt[at].some(c => E.BY_KEY[c.item])) ev.push({ at, t: "Counted " + byAt[at].filter(c => E.BY_KEY[c.item]).map(c => `${cname(c)} ${c.item === "brownies" || E.BY_KEY[c.item].step === 1 ? Math.round(c.value) : fmtQ(c.value)}`).join(", ") });
   for (const d of S.data.deliveries) if (E.BY_KEY[d.item]) ev.push({ at: d.at, t: `Received ${E.BY_KEY[d.item].step === 1 ? d.qty : fmtQ(d.qty)} ${d.item === "exclusive" && d.name ? d.name.toLowerCase() : nameOf(d.item, m.st).toLowerCase()}${SUP[d.source] ? " from " + SUP[d.source] : ""}` });
-  const packWord = (k, q) => !E.BY_KEY[k] ? `${k} ×${q}` : E.BY_KEY[k].group === "ice" ? `${q} ${nameOf(k, m.st).toLowerCase()}` : `${nameOf(k, m.st).toLowerCase()} ×${q}`;
+  const packWord = (k, q) => !catOf(k) ? `${k} ×${q}` : catOf(k).group === "ice" ? `${q} ${nameOf(k, m.st).toLowerCase()}` : `${nameOf(k, m.st).toLowerCase()} ×${q}`;
   for (const o of S.data.orders) if (o.reason !== "undo") ev.push({ at: o.placedAt, t: `Ordered from ${SUP[o.supplier]} for ${dayWord(o.arrivesOn, m.cal)}: ${Object.entries(o.lines || {}).filter(([, q]) => q > 0).map(([k, q]) => packWord(k, q)).join(", ")}${o.status === "cancelled" ? (o.reason === "not_coming" ? " (didn't come)" : " (cancelled)") : o.status === "arrived" ? " (arrived)" : ""}` });
   for (const n of (m.st.learnLog || []).slice(-6)) ev.push({ at: n.at, t: n.note });
   ev.sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -630,9 +634,14 @@ function renderSheet() {
     title = d.edit ? "Change the order" : `Confirm your ${SUP[d.supplier]} order`;
     const cal = calToday();
     // Anything else from the catalog can be added, so an order never has to leave something out.
-    const addable = E.CATALOG.filter(c => c.key !== "exclusive" && !(c.key in d.lines) && (d.supplier === "gordon" ? c.group === "ice" || c.supplier === "gordon" : c.group !== "ice"));
-    body = `<p class="note" style="margin-top:10px">${d.edit ? "Change what's coming." : `Set what you actually ordered from ${SUP[d.supplier]}. Nothing is saved until you tap Save order.`}</p>` + Object.keys(d.lines).filter(k => E.BY_KEY[k]).map(k => `<div class="crow"><div><div class="cname">${esc(nameOf(k, st))}</div><div class="csub">${E.BY_KEY[k].group === "ice" ? "tubs" : esc(E.BY_KEY[k].buy || "")}</div></div>${stepper("o-" + k, String(d.lines[k]))}</div>`).join("") +
-      (addable.length ? `<div class="field add-line"><select id="addLine" aria-label="Add an item"><option value="">+ Add ${Object.keys(d.lines).length ? "another" : "an"} item</option>${addable.map(c => `<option value="${c.key}">${esc(c.name)}</option>`).join("")}</select></div>` : "") +
+    // Anything can go on any order. Gordon's also lists ice cream, including each exclusive flavor.
+    const GROUPS = [["ice", "Ice cream"], ["mix", "Mix-ins"], ["excl", "Exclusive toppings"], ["supply", "Supplies"], ["clean", "Cleaning"]];
+    const opts = {};
+    for (const c of E.CATALOG) if (c.key !== "exclusive" && !(c.key in d.lines) && (c.group !== "ice" || d.supplier === "gordon")) (opts[c.group] ||= []).push([c.key, c.name]);
+    if (d.supplier === "gordon") for (const f of E.exList(st)) if (!(("ex:" + f.name) in d.lines)) (opts.ice ||= []).push(["ex:" + f.name, f.name + " (exclusive)"]);
+    const addable = GROUPS.filter(([g]) => opts[g] && opts[g].length);
+    body = `<p class="note" style="margin-top:10px">${d.edit ? "Change what's coming." : `Set what you actually ordered from ${SUP[d.supplier]}. Nothing is saved until you tap Save order.`}</p>` + Object.keys(d.lines).filter(k => catOf(k)).map(k => `<div class="crow"><div><div class="cname">${esc(nameOf(k, st))}</div><div class="csub">${catOf(k).group === "ice" ? (isEx(k) ? "tubs, exclusive" : "tubs") : esc(catOf(k).buy || "")}</div></div>${stepper("o-" + esc(k), String(d.lines[k]))}</div>`).join("") +
+      (addable.length ? `<div class="field add-line"><select id="addLine" aria-label="Add an item"><option value="">+ Add ${Object.keys(d.lines).length ? "another" : "an"} item</option>${addable.map(([g, title]) => `<optgroup label="${title}">${opts[g].map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</optgroup>`).join("")}</select></div>` : "") +
       `<div class="field"><span class="cname">Arrives</span><select id="arrivesSel">${d.arrivesOn && d.arrivesOn < cal ? `<option value="${d.arrivesOn}" selected>Was due ${E.DOW_LONG[E.weekday(d.arrivesOn)]}</option>` : ""}<option value="${cal}" ${d.arrivesOn === cal ? "selected" : ""}>Today</option><option value="${E.addDays(cal, 1)}" ${d.arrivesOn === E.addDays(cal, 1) ? "selected" : ""}>Tomorrow</option></select></div>` +
       (d.supplier === "gordon" ? `<div class="field"><span class="cname">Window</span><select id="windowSel">${st.gordon.windows.map(w => `<option ${d.window === w.label ? "selected" : ""}>${esc(w.label)}</option>`).join("")}</select></div>`
         : `<div class="field"><span class="cname">Between</span><span class="times"><input type="time" id="winFrom" value="${esc(d.winFrom || "")}" aria-label="From"><span>and</span><input type="time" id="winTo" value="${esc(d.winTo || "")}" aria-label="To"></span></div>`) +
@@ -642,7 +651,7 @@ function renderSheet() {
   } else if (sheet.kind === "arrive") {
     title = "What arrived?";
     const short = Object.keys(d.orig).some(k => (d.lines[k] || 0) < d.orig[k]) && Object.values(d.lines).some(q => q > 0);
-    body = `<p class="note" style="margin-top:10px">Lower anything that came short. This adds it to stock.</p>` + Object.keys(d.lines).filter(k => E.BY_KEY[k]).map(k => `<div class="crow"><div><div class="cname">${esc(nameOf(k, st))}</div>${E.BY_KEY[k].buy ? `<div class="csub">${esc(E.BY_KEY[k].buy)}</div>` : ""}</div>${stepper("a-" + k, String(d.lines[k]))}</div>`).join("") +
+    body = `<p class="note" style="margin-top:10px">Lower anything that came short. This adds it to stock.</p>` + Object.keys(d.lines).filter(k => catOf(k)).map(k => `<div class="crow"><div><div class="cname">${esc(nameOf(k, st))}</div>${catOf(k).buy ? `<div class="csub">${esc(catOf(k).buy)}</div>` : ""}</div>${stepper("a-" + esc(k), String(d.lines[k]))}</div>`).join("") +
       (short ? `<div class="field"><label class="toggle" for="restComing"><input type="checkbox" id="restComing" ${d.rest !== false ? "checked" : ""}>The rest is still coming</label><span></span></div><p class="note">${d.rest !== false ? "What didn't come stays on order, so it's added when it shows up." : "What didn't come is dropped from the order."}</p>` : "");
     foot = `<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-arrive">Add to stock</button>`;
   } else if (sheet.kind === "delivery") {
@@ -844,7 +853,7 @@ async function saveArrive() {
     if (Object.keys(rest).length && d.rest !== false) await Store.add("orders", { supplier: d.supplier, lines: rest, placedAt: o.placedAt || at, arrivesOn: E.addDays(calToday(), 1), window: null, windowStart: null, winFrom: null, winTo: null, status: "placed", restOf: d.id });
     // Order lines are in store packs (a box of 48 brownie servings, a 49.5 oz cereal box);
     // stock is kept in counting units, so convert before adding.
-    for (const k in d.lines) if (d.lines[k] > 0) await Store.add("deliveries", { item: k, qty: +(d.lines[k] * (E.BY_KEY[k].pack || 1)).toFixed(2), at, source: d.supplier, orderId: d.id });
+    for (const k in d.lines) if (d.lines[k] > 0) await Store.add("deliveries", isEx(k) ? { item: "exclusive", name: k.slice(3), qty: d.lines[k], at, source: d.supplier, orderId: d.id } : { item: k, qty: +(d.lines[k] * (E.BY_KEY[k].pack || 1)).toFixed(2), at, source: d.supplier, orderId: d.id });
     await Store.update("orders/" + d.id, { status: "arrived", arrivedAt: at, received: d.lines });
     closeSheet(); toast(Object.keys(rest).length && d.rest !== false ? "Added to stock. The rest stays on order." : "Added to stock");
   } catch (e) { toast(dbMsg(e)); }
@@ -963,7 +972,7 @@ document.addEventListener("click", e => {
     case "log-sams": openSheet("order", { supplier: "sams", lines: {}, arrivesOn: defaultArrival("sams") }); break;
     case "copy-sams": if (S.lastSams) copyText(orderText(S.lastSams.lines, settings(), "sams")); break;
     case "edit-order": { const o = S.data.orders.find(x => x.id === el.dataset.id); if (o) openSheet("order", { edit: true, id: o.id, supplier: o.supplier, lines: Object.fromEntries(Object.entries(o.lines || {}).filter(([, q]) => q > 0)), arrivesOn: o.arrivesOn, window: o.window, winFrom: o.winFrom || "", winTo: o.winTo || "" }); break; }
-    case "arrived": { const o = S.data.orders.find(x => x.id === el.dataset.id); if (o) { const lines = Object.fromEntries(Object.entries(o.lines || {}).filter(([k, q]) => q > 0 && E.BY_KEY[k])); openSheet("arrive", { id: o.id, supplier: o.supplier, lines, orig: Object.assign({}, lines) }); } break; }
+    case "arrived": { const o = S.data.orders.find(x => x.id === el.dataset.id); if (o) { const lines = Object.fromEntries(Object.entries(o.lines || {}).filter(([k, q]) => q > 0 && catOf(k))); openSheet("arrive", { id: o.id, supplier: o.supplier, lines, orig: Object.assign({}, lines) }); } break; }
     case "notcoming": guarded(() => cancelOrder(el.dataset.id, "not_coming")); break;
     case "cancel-order": S.confirmCancel = el.dataset.id; render(); break;
     case "keep-order": S.confirmCancel = null; render(); break;

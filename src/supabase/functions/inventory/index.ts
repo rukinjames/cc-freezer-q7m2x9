@@ -150,7 +150,8 @@ function dayWord(ds: string, today: string) {
 function describe(o: Obj, today: string) {
   const when = dayWord(String(o.arrivesOn), today) + (o.window ? `, ${o.window}` : "");
   const lines = isObj(o.lines) ? o.lines : {};
-  const tubs = (Number(lines.vanilla) || 0) + (Number(lines.chocolate) || 0);
+  // Vanilla, chocolate and any exclusive flavor (order lines keyed "ex:<flavor>")
+  const tubs = Object.entries(lines).reduce((t, [k, q]) => t + (k === "vanilla" || k === "chocolate" || k.startsWith("ex:") ? Number(q) || 0 : 0), 0);
   if (o.supplier === "gordon" && tubs > 0) return `Gordon's ice cream order (${tubs} tub${tubs === 1 ? "" : "s"}) arriving ${when}`;
   return `${SUP[String(o.supplier)] ?? "The"} order arriving ${when}`;
 }
